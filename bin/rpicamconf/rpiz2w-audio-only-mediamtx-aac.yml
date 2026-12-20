@@ -1,0 +1,63 @@
+# Raspberry Pi Zero 2 W | MediaMTX | RTSP audio only
+# Listen at rtsp://<pi-ip>:8554/audio on a trusted network.
+# Use this file instead of the camera profile. It opens the mic at startup.
+
+logLevel: info
+logDestinations: [stdout]
+readTimeout: 10s
+writeTimeout: 10s
+writeQueueSize: 512
+udpMaxPayloadSize: 1452
+
+# Keep the original RTSP listener and disable the other services.
+rtsp: true
+rtspAddress: ":8554"
+rtspTransports: [udp, multicast, tcp]
+rtspEncryption: "no"
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+api: false
+metrics: false
+pprof: false
+playback: false
+
+# Only the local GStreamer process needs publish access.
+# Any client that can reach this server can listen without a password.
+authMethod: internal
+authInternalUsers:
+  - user: any
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+        path: audio
+  - user: any
+    ips: []
+    permissions:
+      - action: read
+        path: audio
+
+paths:
+  audio:
+    source: publisher
+    record: false
+    runOnInit: >-
+      env GST_PLUGIN_FEATURE_RANK=rtpmp4gpay:300,rtpmp4apay:0
+      gst-launch-1.0
+      rtspclientsink name=s location=rtsp://localhost:$RTSP_PORT/audio
+      alsasrc device=default:CARD=sndrpigooglevoi
+      buffer-time=500000 latency-time=10000 !
+      audio/x-raw,channels=2 !
+      queue max-size-buffers=0 max-size-bytes=0
+      max-size-time=2000000000 !
+      audioconvert mix-matrix="<<(float)1.0,(float)0.0>>" !
+      audio/x-raw,channels=1 !
+      audioresample !
+      audio/x-raw,format=S16LE,layout=interleaved,rate=16000,channels=1 !
+      webrtcdsp echo-cancel=false gain-control=false
+      high-pass-filter=true noise-suppression=true
+      noise-suppression-level=moderate !
+      voaacenc bitrate=48000 !
+      audio/mpeg,mpegversion=4,stream-format=raw,rate=16000,channels=1 ! s.
+    runOnInitRestart: true
